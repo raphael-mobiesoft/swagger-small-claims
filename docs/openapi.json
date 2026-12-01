@@ -12784,6 +12784,87 @@
           }
         }
       }
+    },
+    "/api/internal/claims/{id}/activity-log/pdf": {
+      "get": {
+        "operationId": "downloadInternalClaimActivityLogPdf",
+        "summary": "Download the complete claim activity log as PDF",
+        "description": "Internal-only export for admin, cx_agent and paralegal. Works for both Activation Hero and Small Claims Hero in all claim statuses. No body, filters or pagination parameters are required. Reads every recorded event up to the export start time, in chronological order (timestamp, then UUID), using server-side pagination rather than the limits on the existing JSON timeline. Includes agent notes, recorded actor role and current profile name (email or recorded UUID fallback), customer/system/webhook actions, complete messages, UTC timestamps, event count, current case summary, generation time and page numbers. The reference code is included in the document title, PDF metadata and filename, with claim UUID fallback. Does not include raw event metadata or unrelated provider payloads. Generates the existing DOCX/LibreOffice PDF format on demand without storing the PDF, sending email, creating a log entry, or changing claim/payment/letter state. A recorded send/request event remains a send/request event, not proof of reading or delivery. Frontend: add Download Activity Log to the CX Activity Log page; use the authenticated API client, receive a Blob and save using Content-Disposition. Do not render only the currently loaded timeline rows or expose this action to customers.",
+        "tags": [
+          "Internal/Claims"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Claim UUID returned by GET /api/internal/claims or the claim details page. Do not pass the human-readable case reference here.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "example": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Complete activity report PDF. An empty history still returns a valid PDF.",
+            "headers": {
+              "Content-Disposition": {
+                "description": "Attachment filename; exposed through CORS.",
+                "schema": {
+                  "type": "string"
+                },
+                "example": "attachment; filename=\"claim-activity-log-AH-000462.pdf\""
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "example": "private, no-store"
+              }
+            },
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid claim UUID (VALIDATION_ERROR)."
+          },
+          "401": {
+            "description": "Missing, invalid or expired bearer authentication."
+          },
+          "403": {
+            "description": "Customer, unsupported role or inactive internal account."
+          },
+          "404": {
+            "description": "Claim not found (CLAIM_NOT_FOUND).",
+            "content": {
+              "application/json": {
+                "example": {
+                  "error": {
+                    "code": "CLAIM_NOT_FOUND",
+                    "message": "Claim not found"
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Claim/database read or PDF rendering/conversion failure. Codes: DB_CLAIM_FETCH_FAILED, DB_CLAIM_LOGS_EXPORT_FAILED, CLAIM_ACTIVITY_LOG_DOCX_RENDER_FAILED, CLAIM_ACTIVITY_LOG_PDF_CONVERSION_FAILED. The export fails without a partial PDF if pagination cannot be completed or the historical row count changes; retry the request."
+          }
+        }
+      }
     }
   },
   "servers": [
