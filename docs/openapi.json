@@ -4525,7 +4525,7 @@
     },
     "/api/claims/{id}/logs": {
       "get": {
-        "description": "",
+        "description": "Return claim activity. For customers, this excludes internal cancellation, reopening, and payment adjustment events.",
         "summary": "GET /api/claims/{id}/logs",
         "tags": [
           "Claims"
@@ -4548,6 +4548,9 @@
           "401": {
             "description": "authorization failed"
           },
+          "409": {
+            "description": "CLAIM_CANCELLATION_LOCKED when customer access is locked."
+          },
           "422": {
             "description": "validation failed"
           },
@@ -4564,7 +4567,7 @@
     },
     "/api/claims/{id}/response-flow": {
       "get": {
-        "description": "",
+        "description": "Load the response window and tasks. Read response_flow.response_window_reminder_enabled to display the saved reminder preference.",
         "summary": "GET /api/claims/{id}/response-flow",
         "tags": [
           "Claims"
@@ -4582,10 +4585,41 @@
         ],
         "responses": {
           "200": {
-            "description": "successful"
+            "description": "successful",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "claim": {
+                      "type": "object",
+                      "additionalProperties": true
+                    },
+                    "response_flow": {
+                      "$ref": "#/components/schemas/ClaimResponseWindow"
+                    },
+                    "tasks": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": true
+                      }
+                    }
+                  },
+                  "required": [
+                    "claim",
+                    "response_flow",
+                    "tasks"
+                  ]
+                }
+              }
+            }
           },
           "401": {
             "description": "authorization failed"
+          },
+          "409": {
+            "description": "The response window is unavailable or customer access is blocked by CLAIM_CANCELLATION_LOCKED."
           },
           "422": {
             "description": "validation failed"
@@ -4603,7 +4637,7 @@
     },
     "/api/claims/{id}/response-flow/reminder": {
       "patch": {
-        "description": "",
+        "description": "Enable or disable the email reminder for the end of the 21-day response window. The response includes the saved state and schedule.",
         "summary": "PATCH /api/claims/{id}/response-flow/reminder",
         "tags": [
           "Claims"
@@ -4621,10 +4655,49 @@
         ],
         "responses": {
           "200": {
-            "description": "successful"
+            "description": "successful",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "response_flow": {
+                      "$ref": "#/components/schemas/ClaimResponseWindow"
+                    },
+                    "reminder": {
+                      "type": "object",
+                      "properties": {
+                        "enabled": {
+                          "type": "boolean"
+                        },
+                        "scheduled_for": {
+                          "type": "string",
+                          "format": "date-time",
+                          "nullable": true
+                        }
+                      },
+                      "required": [
+                        "enabled",
+                        "scheduled_for"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "response_flow",
+                    "reminder"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request body."
           },
           "401": {
             "description": "authorization failed"
+          },
+          "409": {
+            "description": "The response window does not allow the update or customer access is blocked by CLAIM_CANCELLATION_LOCKED."
           },
           "422": {
             "description": "validation failed"
@@ -4639,6 +4712,14 @@
             "application/json": {
               "schema": {
                 "type": "object",
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "enabled"
+                ],
                 "example": {
                   "enabled": true
                 }
@@ -8354,7 +8435,7 @@
     },
     "/api/internal/claims/{id}": {
       "get": {
-        "description": "Returns the internal claim detail, including has_evidence_to_upload. Includes customer_access with account_status, email_confirmed_at, can_correct_email, anchor, first_claim_at, and days_waiting. This state is based on Supabase Auth email confirmation; profiles and login timestamps are not eligibility signals. If the lookup fails, the claim still loads with account_status unknown and can_correct_email false. Open GET /api/internal/customer-access/details using anchor for contact recovery. Adds top-level platform_selection_required: true when a grouped AH claim has no resolved platform, even before questionnaire submission. Read original group/customer country from claim.intake_snapshot.",
+        "description": "Returns the internal claim detail, including has_evidence_to_upload. Includes customer_access with account_status, email_confirmed_at, can_correct_email, anchor, first_claim_at, and days_waiting. This state is based on Supabase Auth email confirmation; profiles and login timestamps are not eligibility signals. If the lookup fails, the claim still loads with account_status unknown and can_correct_email false. Open GET /api/internal/customer-access/details using anchor for contact recovery. Adds top-level platform_selection_required: true when a grouped AH claim has no resolved platform, even before questionnaire submission. Read original group/customer country from claim.intake_snapshot. Use logs for the internal Activity Log. It returns the most recent 100 events and includes the prior and current adjustment details.",
         "summary": "GET /api/internal/claims/{id}",
         "tags": [
           "Internal/Claims"
@@ -8381,6 +8462,12 @@
                   "properties": {
                     "customer_access": {
                       "$ref": "#/components/schemas/InternalCustomerAccessIndicator"
+                    },
+                    "logs": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/InternalClaimActivityLogEntry"
+                      }
                     }
                   }
                 }
@@ -13585,7 +13672,7 @@
             }
           }
         ],
-        "description": "The assigned agent confirms cancellation. Pending signature requests are revoked. Retry with the original values if Firma could not confirm closure.",
+        "description": "The current assignee confirms cancellation independently of payment adjustments. Pending signature requests are revoked with signer notifications disabled. Signed letters and completed mailings are preserved. Retry with the original reason and note if Firma cannot confirm revocation.",
         "requestBody": {
           "required": true,
           "content": {
@@ -13654,7 +13741,7 @@
             }
           }
         ],
-        "description": "Restore the prior workflow and applicable future reminders. Preserve the original response window deadline.",
+        "description": "Restore the prior workflow and applicable future reminders. Preserve the original response window deadline. A revoked pending signature request requires a new request after reopening.",
         "requestBody": {
           "required": true,
           "content": {
@@ -15040,10 +15127,12 @@
               "fraud",
               "unrecognized_charge",
               "other"
-            ]
+            ],
+            "description": "Refund reasons are test, duplicate, billing_error, customer_request, service_not_provided, fraud, other. Chargeback reasons are unrecognized_charge, duplicate, service_not_provided, fraud, other."
           },
           "note": {
-            "type": "string"
+            "type": "string",
+            "description": "Required when reason is other."
           }
         }
       },
@@ -15070,10 +15159,12 @@
               "fraud",
               "unrecognized_charge",
               "other"
-            ]
+            ],
+            "description": "Use a reason valid for the original adjustment kind. Refund reasons are test, duplicate, billing_error, customer_request, service_not_provided, fraud, other. Chargeback reasons are unrecognized_charge, duplicate, service_not_provided, fraud, other."
           },
           "note": {
-            "type": "string"
+            "type": "string",
+            "description": "Required when reason is other."
           },
           "change_reason": {
             "type": "string"
@@ -15117,7 +15208,8 @@
             ]
           },
           "note": {
-            "type": "string"
+            "type": "string",
+            "description": "Required when reason is other."
           }
         }
       },
@@ -15354,6 +15446,144 @@
                 "type": "boolean"
               }
             }
+          }
+        }
+      },
+      "InternalClaimActivityLogEntry": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "log_type": {
+            "type": "string",
+            "description": "Management events include payment_adjustment_create, payment_adjustment_correct, payment_adjustment_void, claim_canceled, and claim_reopened."
+          },
+          "message": {
+            "type": "string"
+          },
+          "actor_user_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "actor_role": {
+            "type": "string",
+            "nullable": true
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "metadata": {
+            "type": "object",
+            "properties": {
+              "before": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "refund",
+                      "chargeback"
+                    ]
+                  },
+                  "amount_cents": {
+                    "type": "integer"
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "note": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "voided_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "nullable": true
+                  }
+                },
+                "nullable": true
+              },
+              "after": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "refund",
+                      "chargeback"
+                    ]
+                  },
+                  "amount_cents": {
+                    "type": "integer"
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "note": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "voided_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "nullable": true
+                  }
+                },
+                "nullable": false
+              },
+              "currency": {
+                "type": "string"
+              },
+              "change_reason": {
+                "type": "string",
+                "nullable": true
+              },
+              "reason": {
+                "type": "string",
+                "description": "Cancellation reason for claim_canceled."
+              },
+              "note": {
+                "type": "string",
+                "nullable": true
+              },
+              "restored_status": {
+                "type": "string",
+                "description": "Workflow status restored by claim_reopened."
+              }
+            }
+          }
+        }
+      },
+      "ClaimResponseWindow": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "response_window_ends_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "response_window_reminder_enabled": {
+            "type": "boolean",
+            "description": "Saved state of the customer reminder toggle."
+          },
+          "response_window_reminder_scheduled_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
           }
         }
       }
