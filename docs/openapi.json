@@ -4170,7 +4170,7 @@
     },
     "/api/claims/{id}/evidence/items/{item_id}/files": {
       "post": {
-        "description": "Uploads one evidence file to the customer Dropbox account. Multipart field: file. Current limit: 100 MB. On 409 DROPBOX_RECONNECT_REQUIRED, retain the selected file and show Reconnect Dropbox. Reauthorize with POST /api/claims/{id}/evidence/connect-dropbox, then verify connection status before retrying the intended action. Preserve the upload page/file during OAuth (for example in a separate authorization window); a full-page reload requires file reselection. An evidence item without saved files is not a completed upload. Failed file bodies are not queued for automatic replay.",
+        "description": "Uploads one evidence file to the customer Dropbox account. Multipart field: file. Current limit: 100 MB. On 409 DROPBOX_RECONNECT_REQUIRED, retain the selected file and show Reconnect Dropbox. Reauthorize with POST /api/claims/{id}/evidence/connect-dropbox, then verify connection status before retrying the intended action. Preserve the upload page/file during OAuth (for example in a separate authorization window); a full-page reload requires file reselection. An evidence item without saved files is not a completed upload. Failed file bodies are not queued for automatic replay. Interrupted or incomplete multipart bodies return 400 EVIDENCE_UPLOAD_INTERRUPTED before any Dropbox upload or evidence metadata insert. If the client disconnected, the API logs the interruption at info level and cannot deliver a response. Keep the selected file and offer Retry upload. For an uncertain network/5xx outcome, refresh the evidence file list before retrying; stored file_name includes a timestamp prefix and a sanitized original filename, so direct equality with the browser filename will not identify saved files. Account for that format and size when checking new records; matching name/size does not prove identical contents.",
         "summary": "POST /api/claims/{id}/evidence/items/{item_id}/files (multipart)",
         "tags": [
           "Claims/Evidence"
@@ -4196,6 +4196,45 @@
           }
         ],
         "responses": {
+          "400": {
+            "description": "Interrupted or incomplete multipart upload; retry the selected file. A disconnected client cannot receive this response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "EVIDENCE_UPLOAD_INTERRUPTED"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                },
+                "example": {
+                  "error": {
+                    "code": "EVIDENCE_UPLOAD_INTERRUPTED",
+                    "message": "The file upload was interrupted before it completed. Please try uploading the file again."
+                  }
+                }
+              }
+            }
+          },
           "200": {
             "description": "successful"
           },
