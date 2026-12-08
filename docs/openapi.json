@@ -721,6 +721,24 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "metrics": {
+                      "type": "object",
+                      "properties": {
+                        "certified_mail_upsell_count": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "example": 35,
+                          "description": "Number of claims with mailing_preference=certified in the selected period and service. This preference also represents Registered Mail. Uses claim creation date and the same cohort as certified_mail_upsell_rate_pct. Returns zero for an empty selection."
+                        },
+                        "certified_mail_upsell_rate_pct": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 100,
+                          "example": 70,
+                          "description": "Whole percentage of certified claims among claims with certified or first_class preference in the selected period and service. Display alongside certified_mail_upsell_count. Returns zero when the denominator is zero."
+                        }
+                      }
+                    },
                     "funnel_as_of": {
                       "type": "string",
                       "format": "date-time",
