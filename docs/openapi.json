@@ -817,6 +817,105 @@
                           "type": "integer"
                         }
                       }
+                    },
+                    "financial_summary": {
+                      "type": "object",
+                      "properties": {
+                        "refund_claim_count": {
+                          "type": "integer"
+                        },
+                        "chargeback_claim_count": {
+                          "type": "integer"
+                        },
+                        "totals_by_currency": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "currency": {
+                                "type": "string"
+                              },
+                              "gross_revenue_cents": {
+                                "type": "integer"
+                              },
+                              "refund_cents": {
+                                "type": "integer"
+                              },
+                              "chargeback_cents": {
+                                "type": "integer"
+                              },
+                              "net_revenue_cents": {
+                                "type": "integer"
+                              },
+                              "prior_net_revenue_cents": {
+                                "type": "integer",
+                                "nullable": true
+                              },
+                              "net_revenue_change_pct": {
+                                "type": "number",
+                                "nullable": true
+                              }
+                            }
+                          }
+                        },
+                        "revenue_by_month": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "currency": {
+                                "type": "string"
+                              },
+                              "gross_revenue_cents": {
+                                "type": "integer"
+                              },
+                              "refund_cents": {
+                                "type": "integer"
+                              },
+                              "chargeback_cents": {
+                                "type": "integer"
+                              },
+                              "net_revenue_cents": {
+                                "type": "integer"
+                              },
+                              "month_key": {
+                                "type": "string"
+                              },
+                              "month_label": {
+                                "type": "string"
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "description": "Uses the original payment reporting date and separates currencies."
+                    },
+                    "recent_payments": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "payment_id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "amount_cents": {
+                            "type": "integer"
+                          },
+                          "currency": {
+                            "type": "string"
+                          },
+                          "refund_cents": {
+                            "type": "integer"
+                          },
+                          "chargeback_cents": {
+                            "type": "integer"
+                          },
+                          "net_amount_cents": {
+                            "type": "integer"
+                          }
+                        }
+                      }
                     }
                   }
                 }
@@ -3049,7 +3148,7 @@
     },
     "/api/claims/mine": {
       "get": {
-        "description": "Lists customer claims. Each claim includes has_evidence_to_upload, indicating whether the customer said they have evidence to upload later. It retains automatic profile/guest-claim linking as a recovery safeguard, but new magic-link sessions must use POST /api/auth/session/initialize before routing to a claim or dashboard page.",
+        "description": "Lists customer claims. Active claims include has_evidence_to_upload, indicating whether the customer said they have evidence to upload later. It retains automatic profile/guest-claim linking as a recovery safeguard, but new magic-link sessions must use POST /api/auth/session/initialize before routing to a claim or dashboard page. Canceled claims remain listed with status canceled and access_locked set to true. Their entry contains the card fields, including amount_cents, the customer country for currency formatting, and the defendant names and city/state.",
         "summary": "GET /api/claims/mine",
         "tags": [
           "Claims"
@@ -3106,6 +3205,9 @@
           },
           "500": {
             "description": "unknown server error"
+          },
+          "409": {
+            "description": "Claim access is locked by cancellation (CLAIM_CANCELLATION_LOCKED)."
           }
         },
         "security": [
@@ -3485,6 +3587,9 @@
           },
           "500": {
             "description": "unknown server error"
+          },
+          "409": {
+            "description": "Claim access is locked by cancellation (CLAIM_CANCELLATION_LOCKED)."
           }
         },
         "security": [
@@ -4366,6 +4471,9 @@
           },
           "500": {
             "description": "unknown server error"
+          },
+          "409": {
+            "description": "Claim access is locked by cancellation (CLAIM_CANCELLATION_LOCKED)."
           }
         },
         "security": [
@@ -10820,7 +10928,37 @@
         "parameters": [],
         "responses": {
           "200": {
-            "description": "successful"
+            "description": "successful",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "metrics": {
+                      "type": "object",
+                      "properties": {
+                        "canceled_cases": {
+                          "type": "integer"
+                        }
+                      }
+                    },
+                    "pipeline": {
+                      "type": "object",
+                      "properties": {
+                        "canceled": {
+                          "type": "object",
+                          "properties": {
+                            "total": {
+                              "type": "integer"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "401": {
             "description": "authorization failed"
@@ -12865,6 +13003,672 @@
           }
         }
       }
+    },
+    "/api/internal/claims/{id}/adjustment-payments": {
+      "get": {
+        "summary": "List successful payments and adjustment balances",
+        "tags": [
+          "Internal/Claims"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaimPaymentBalances"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      }
+    },
+    "/api/internal/claim-payment-adjustments": {
+      "get": {
+        "summary": "List claim payment adjustments",
+        "tags": [
+          "Internal/Claims"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaimPaymentAdjustmentList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          }
+        },
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "refund",
+                "chargeback"
+              ]
+            }
+          },
+          {
+            "name": "service",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "activation_hero",
+                "small_claims"
+              ]
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "valid",
+                "voided",
+                "all"
+              ],
+              "default": "valid"
+            }
+          },
+          {
+            "name": "date_by",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "registered",
+                "payment"
+              ],
+              "default": "registered"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "description": "Filters by adjustment type, service, validity, date and customer or claim. from is inclusive and before is exclusive."
+      }
+    },
+    "/api/internal/claims/{id}/payment-adjustments": {
+      "get": {
+        "summary": "List claim payment adjustments",
+        "tags": [
+          "Internal/Claims"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaimPaymentAdjustmentList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "refund",
+                "chargeback"
+              ]
+            }
+          },
+          {
+            "name": "service",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "activation_hero",
+                "small_claims"
+              ]
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "valid",
+                "voided",
+                "all"
+              ],
+              "default": "valid"
+            }
+          },
+          {
+            "name": "date_by",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "registered",
+                "payment"
+              ],
+              "default": "registered"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "description": "Filters by adjustment type, service, validity, date and customer or claim. from is inclusive and before is exclusive."
+      },
+      "post": {
+        "summary": "Record a refund or chargeback",
+        "tags": [
+          "Internal/Claims"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaimPaymentAdjustmentResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Claim, payment, or adjustment not found"
+          },
+          "409": {
+            "description": "Action conflicts with current state"
+          },
+          "422": {
+            "description": "Invalid reason or amount exceeds the available payment balance"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "description": "Record an adjustment already confirmed in the payment processor. Reuse the same UUID and payload on retry. Use a new UUID for a separate movement. Other requires a note.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClaimPaymentAdjustmentCreate"
+              },
+              "example": {
+                "id": "17ba4d49-1ceb-4338-b000-86a9541abb8e",
+                "payment_id": "8b70adc1-d2e3-4b8a-a2b0-6083843edf4c",
+                "kind": "refund",
+                "amount_cents": 2000,
+                "reason": "customer_request"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/internal/claims/{id}/payment-adjustments/{adjustment_id}": {
+      "patch": {
+        "summary": "Correct a recorded payment adjustment",
+        "tags": [
+          "Internal/Claims"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaimPaymentAdjustmentResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Claim, payment, or adjustment not found"
+          },
+          "409": {
+            "description": "Action conflicts with current state"
+          },
+          "422": {
+            "description": "Invalid reason or amount exceeds the available payment balance"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "adjustment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClaimPaymentAdjustmentCorrect"
+              },
+              "example": {
+                "amount_cents": 1500,
+                "reason": "customer_request",
+                "change_reason": "Corrected amount from processor"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/internal/claims/{id}/payment-adjustments/{adjustment_id}/void": {
+      "post": {
+        "summary": "Void a recorded payment adjustment",
+        "tags": [
+          "Internal/Claims"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaimPaymentAdjustmentResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Claim, payment, or adjustment not found"
+          },
+          "409": {
+            "description": "Action conflicts with current state"
+          },
+          "422": {
+            "description": "Invalid reason or amount exceeds the available payment balance"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "adjustment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClaimPaymentAdjustmentVoid"
+              },
+              "example": {
+                "change_reason": "Duplicate entry"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/internal/claims/{id}/cancel": {
+      "post": {
+        "summary": "Cancel and lock a claim",
+        "tags": [
+          "Internal/Claims"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaimCancellationResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Claim, payment, or adjustment not found"
+          },
+          "409": {
+            "description": "Action conflicts with current state"
+          },
+          "422": {
+            "description": "Invalid reason or amount exceeds the available payment balance"
+          },
+          "502": {
+            "description": "Firma could not confirm closure. Retry cancellation."
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "description": "The assigned agent confirms cancellation. Pending signature requests are revoked. Retry with the original values if Firma could not confirm closure.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClaimCancellationRequest"
+              },
+              "example": {
+                "confirmed": true,
+                "reason": "test"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/internal/claims/{id}/reopen": {
+      "post": {
+        "summary": "Reopen a canceled claim",
+        "tags": [
+          "Internal/Claims"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaimCancellationResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Claim, payment, or adjustment not found"
+          },
+          "409": {
+            "description": "Action conflicts with current state"
+          },
+          "422": {
+            "description": "Invalid reason or amount exceeds the available payment balance"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "description": "Restore the prior workflow and applicable future reminders. Preserve the original response window deadline.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClaimReopenRequest"
+              },
+              "example": {
+                "confirmed": true
+              }
+            }
+          }
+        }
+      }
     }
   },
   "servers": [
@@ -14191,6 +14995,363 @@
                   "nullable": true,
                   "description": "Current base + mailing surcharge before coupon; unavailable options are not purchasable."
                 }
+              }
+            }
+          }
+        }
+      },
+      "ClaimPaymentAdjustmentCreate": {
+        "type": "object",
+        "required": [
+          "id",
+          "payment_id",
+          "kind",
+          "amount_cents",
+          "reason"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "payment_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "refund",
+              "chargeback"
+            ]
+          },
+          "amount_cents": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "test",
+              "duplicate",
+              "billing_error",
+              "customer_request",
+              "service_not_provided",
+              "fraud",
+              "unrecognized_charge",
+              "other"
+            ]
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      },
+      "ClaimPaymentAdjustmentCorrect": {
+        "type": "object",
+        "required": [
+          "amount_cents",
+          "reason",
+          "change_reason"
+        ],
+        "properties": {
+          "amount_cents": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "test",
+              "duplicate",
+              "billing_error",
+              "customer_request",
+              "service_not_provided",
+              "fraud",
+              "unrecognized_charge",
+              "other"
+            ]
+          },
+          "note": {
+            "type": "string"
+          },
+          "change_reason": {
+            "type": "string"
+          }
+        }
+      },
+      "ClaimPaymentAdjustmentVoid": {
+        "type": "object",
+        "required": [
+          "change_reason"
+        ],
+        "properties": {
+          "change_reason": {
+            "type": "string"
+          }
+        }
+      },
+      "ClaimCancellationRequest": {
+        "type": "object",
+        "required": [
+          "confirmed",
+          "reason"
+        ],
+        "properties": {
+          "confirmed": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "fraud",
+              "test",
+              "duplicate",
+              "customer_request",
+              "refund",
+              "chargeback",
+              "other"
+            ]
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      },
+      "ClaimReopenRequest": {
+        "type": "object",
+        "required": [
+          "confirmed"
+        ],
+        "properties": {
+          "confirmed": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      },
+      "ClaimPaymentAdjustmentResult": {
+        "type": "object",
+        "properties": {
+          "adjustment": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "payment_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "refund",
+                  "chargeback"
+                ]
+              },
+              "amount_cents": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "test",
+                  "duplicate",
+                  "billing_error",
+                  "customer_request",
+                  "service_not_provided",
+                  "fraud",
+                  "unrecognized_charge",
+                  "other"
+                ]
+              },
+              "note": {
+                "type": "string"
+              },
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "updated_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "voided_at": {
+                "type": "string",
+                "format": "date-time",
+                "nullable": true
+              }
+            }
+          }
+        }
+      },
+      "ClaimCancellationResult": {
+        "type": "object",
+        "properties": {
+          "claim": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "status": {
+                "type": "string"
+              },
+              "canceled_at": {
+                "type": "string",
+                "format": "date-time",
+                "nullable": true
+              }
+            }
+          }
+        }
+      },
+      "ClaimPaymentBalances": {
+        "type": "object",
+        "properties": {
+          "payments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "payment_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "currency": {
+                  "type": "string"
+                },
+                "amount_total_cents": {
+                  "type": "integer"
+                },
+                "refund_cents": {
+                  "type": "integer"
+                },
+                "chargeback_cents": {
+                  "type": "integer"
+                },
+                "remaining_cents": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      },
+      "ClaimPaymentAdjustmentList": {
+        "type": "object",
+        "properties": {
+          "adjustments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "payment_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "refund",
+                    "chargeback"
+                  ]
+                },
+                "amount_cents": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "reason": {
+                  "type": "string",
+                  "enum": [
+                    "test",
+                    "duplicate",
+                    "billing_error",
+                    "customer_request",
+                    "service_not_provided",
+                    "fraud",
+                    "unrecognized_charge",
+                    "other"
+                  ]
+                },
+                "note": {
+                  "type": "string"
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "updated_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "voided_at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "nullable": true
+                },
+                "claim_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "reference_code": {
+                  "type": "string"
+                },
+                "service": {
+                  "type": "string"
+                },
+                "customer_name": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "customer_email": {
+                  "type": "string"
+                },
+                "customer_phone": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "payment_created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "currency": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "pagination": {
+            "type": "object",
+            "properties": {
+              "limit": {
+                "type": "integer"
+              },
+              "offset": {
+                "type": "integer"
+              },
+              "has_more": {
+                "type": "boolean"
               }
             }
           }
