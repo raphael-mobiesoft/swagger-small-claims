@@ -672,7 +672,7 @@
     },
     "/api/internal/dashboard/business-overview": {
       "get": {
-        "description": "Returns business performance metrics for internal users. Optionally filter all metrics by service. revenue_by_month includes every Pacific calendar month in the selected period, ordered by month_key (YYYY-MM), and month_label includes the year. funnel_as_of states when funnel stages were evaluated. conversion_funnel is a customer-conversion cohort: intake_flows started in the selected period, counted once per stage through intake completed, checkout started, and payment made; a flow can have multiple checkout drafts, but still counts once. claim_fulfillment_cohort states the count of distinct claims paid in the selected period; claim_fulfillment_funnel then measures only signature requested, letter signed, and letter mailed. claim_outcomes is a third cohort: claims whose mailing was submitted in the selected period. Settled means claim_phase2_flows.response_outcome=settled; unresolved means response_outcome=phase2_unlocked; claims with no explicit outcome are returned separately as awaiting_outcome_count. claims.status=closed is not an outcome because either path may close a claim. settlement_rate_pct is settled divided by resolved outcomes. Every funnel pct uses its own cohort denominator, so no artificial cap is applied. Letter mailed means successfully submitted to the postal provider, not confirmed physical delivery.",
+        "description": "Returns business performance metrics for internal users. Optionally filter all metrics by service. revenue_by_month includes every Pacific calendar month in the selected period, ordered by month_key (YYYY-MM), and month_label includes the year. funnel_as_of states when funnel stages were evaluated. conversion_funnel is a customer-conversion cohort: intake_flows started in the selected period, counted once per stage through intake completed, checkout started, and payment made; a flow can have multiple checkout drafts, but still counts once. claim_fulfillment_cohort states the count of distinct claims paid in the selected period; claim_fulfillment_funnel then measures only signature requested, letter signed, and letter mailed. claim_outcomes is a third cohort: claims whose mailing was submitted in the selected period. Settled means claim_phase2_flows.response_outcome=settled; unresolved means response_outcome=phase2_unlocked; claims with no explicit outcome are returned separately as awaiting_outcome_count. claims.status=closed is not an outcome because either path may close a claim. settlement_rate_pct is settled divided by resolved outcomes. Every funnel pct uses its own cohort denominator, so no artificial cap is applied. Letter mailed means successfully submitted to the postal provider, not confirmed physical delivery. financial_summary also reports locally synchronized FirstPromoter affiliate commissions and Adjusted gross after commissions. All monetary totals are integer cents grouped by currency and attributed to the original successful payment created_at, not commission approval or payout dates. Existing gross/net fields retain their previous calculations.",
         "summary": "GET /api/internal/dashboard/business-overview",
         "tags": [
           "Internal/Dashboard"
@@ -863,7 +863,8 @@
                                 "type": "integer"
                               },
                               "net_revenue_cents": {
-                                "type": "integer"
+                                "type": "integer",
+                                "description": "Existing gross minus refunds and chargebacks, before affiliate commissions. Unchanged for compatibility."
                               },
                               "prior_net_revenue_cents": {
                                 "type": "integer",
@@ -872,6 +873,32 @@
                               "net_revenue_change_pct": {
                                 "type": "number",
                                 "nullable": true
+                              },
+                              "affiliate_commissions_cents": {
+                                "type": "integer",
+                                "format": "int64",
+                                "minimum": 0,
+                                "example": 2070,
+                                "description": "Latest stored FirstPromoter cash commission amounts in cents, summed once per commission ID for matching successful payments. Includes pending (including held), approved, paid and unpaid; excludes denied. Does not recalculate campaign rates. Pending amounts can change after review."
+                              },
+                              "adjusted_gross_cents": {
+                                "type": "integer",
+                                "format": "int64",
+                                "example": 6430,
+                                "description": "gross_revenue_cents minus refund_cents, chargeback_cents and affiliate_commissions_cents, all in this currency. May be negative. Already includes the commission deduction; do not subtract again."
+                              },
+                              "prior_adjusted_gross_cents": {
+                                "type": "integer",
+                                "format": "int64",
+                                "nullable": true,
+                                "example": 6000,
+                                "description": "Adjusted gross after commissions in the matching prior period and currency. Zero if that prior period has no matching payments; null for all_time."
+                              },
+                              "adjusted_gross_change_pct": {
+                                "type": "number",
+                                "nullable": true,
+                                "example": 7,
+                                "description": "Percentage change in adjusted_gross_cents, rounded to the nearest whole percent using the existing overview comparison rules. Null when the prior adjusted total is zero or for all_time. Use for the Adjusted gross comparison badge."
                               }
                             }
                           }
@@ -894,19 +921,43 @@
                                 "type": "integer"
                               },
                               "net_revenue_cents": {
-                                "type": "integer"
+                                "type": "integer",
+                                "description": "Existing gross minus refunds and chargebacks, before affiliate commissions. Unchanged for compatibility."
                               },
                               "month_key": {
                                 "type": "string"
                               },
                               "month_label": {
                                 "type": "string"
+                              },
+                              "affiliate_commissions_cents": {
+                                "type": "integer",
+                                "format": "int64",
+                                "minimum": 0,
+                                "example": 2070,
+                                "description": "Latest stored FirstPromoter cash commission amounts in cents, summed once per commission ID for matching successful payments. Includes pending (including held), approved, paid and unpaid; excludes denied. Does not recalculate campaign rates. Pending amounts can change after review."
+                              },
+                              "adjusted_gross_cents": {
+                                "type": "integer",
+                                "format": "int64",
+                                "example": 6430,
+                                "description": "gross_revenue_cents minus refund_cents, chargeback_cents and affiliate_commissions_cents, all in this currency. May be negative. Already includes the commission deduction; do not subtract again."
                               }
                             }
                           }
+                        },
+                        "affiliate_commissions_supported_currencies": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "example": [
+                            "usd"
+                          ],
+                          "description": "Currencies supported by the current affiliate integration. Currently USD only. A zero tracked commission total for another currency does not imply affiliate tracking is supported for it. No FX conversion is performed."
                         }
                       },
-                      "description": "Uses the original payment reporting date and separates currencies."
+                      "description": "Original payment created_at determines the reporting period and Pacific month. Amounts are integer cents, separately per currency. Commission snapshots are synchronized asynchronously; this read does not call FirstPromoter or approve commissions."
                     },
                     "recent_payments": {
                       "type": "array",
@@ -933,6 +984,50 @@
                             "type": "integer"
                           }
                         }
+                      }
+                    }
+                  }
+                },
+                "examples": {
+                  "affiliate_commissions": {
+                    "summary": "USD commissions and Adjusted gross after existing deductions",
+                    "value": {
+                      "period": "this_month",
+                      "service": "activation_hero",
+                      "financial_summary": {
+                        "refund_claim_count": 1,
+                        "chargeback_claim_count": 1,
+                        "affiliate_commissions_supported_currencies": [
+                          "usd"
+                        ],
+                        "totals_by_currency": [
+                          {
+                            "currency": "usd",
+                            "gross_revenue_cents": 10000,
+                            "refund_cents": 1000,
+                            "chargeback_cents": 500,
+                            "net_revenue_cents": 8500,
+                            "affiliate_commissions_cents": 2070,
+                            "adjusted_gross_cents": 6430,
+                            "prior_net_revenue_cents": 8000,
+                            "net_revenue_change_pct": 6,
+                            "prior_adjusted_gross_cents": 6000,
+                            "adjusted_gross_change_pct": 7
+                          }
+                        ],
+                        "revenue_by_month": [
+                          {
+                            "month_key": "2026-12",
+                            "month_label": "Dec 2026",
+                            "currency": "usd",
+                            "gross_revenue_cents": 10000,
+                            "refund_cents": 1000,
+                            "chargeback_cents": 500,
+                            "net_revenue_cents": 8500,
+                            "affiliate_commissions_cents": 2070,
+                            "adjusted_gross_cents": 6430
+                          }
+                        ]
                       }
                     }
                   }
