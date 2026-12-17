@@ -12704,7 +12704,7 @@
                           "provider_result": {
                             "type": "object",
                             "nullable": true,
-                            "description": "Sanitized sale/commission references and the latest request failure, when available. last_error is retained after recovery and does not mean a sent event is still failing.",
+                            "description": "Sanitized sale/commission references and the latest provider or database failure during event processing, when available. last_error is retained after recovery and does not mean a sent event is still failing.",
                             "properties": {
                               "event_id": {
                                 "type": "string"
@@ -12724,7 +12724,7 @@
                               },
                               "last_error": {
                                 "type": "object",
-                                "description": "Latest failed provider call during event processing; absent until a failure is captured.",
+                                "description": "Latest failed provider call or database operation during event processing; absent until a failure is captured. Provider failures include method/path/duration_ms/status when available. Database failures include a fixed operation label and an allowlisted original code when supplied; database messages, SQL, details and customer values are never included.",
                                 "properties": {
                                   "method": {
                                     "type": "string",
@@ -12740,7 +12740,8 @@
                                   },
                                   "code": {
                                     "type": "string",
-                                    "example": "ECONNABORTED"
+                                    "example": "ECONNABORTED",
+                                    "description": "Provider/transport error code or allowlisted original database code. May be absent if the database client did not supply an allowed code."
                                   },
                                   "status": {
                                     "type": "integer",
@@ -12754,6 +12755,11 @@
                                   "at": {
                                     "type": "string",
                                     "format": "date-time"
+                                  },
+                                  "operation": {
+                                    "type": "string",
+                                    "description": "Fixed database operation label; present for captured database failures. Provider failures use method/path instead.",
+                                    "example": "read_customer"
                                   }
                                 }
                               },
