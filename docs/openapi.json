@@ -6766,6 +6766,178 @@
         "security": []
       }
     },
+    "/api/intake/flows/{id}/recent-paid-claim-check": {
+      "post": {
+        "tags": [
+          "Intake"
+        ],
+        "summary": "Check recent paid claims for the same customer and platform",
+        "security": [],
+        "description": "Read-only Activation Hero check. Validates the intake resume token and requires customer_email to match the saved intake email, trimmed and case-insensitive. Save customer information first. Exactly one active platform_id or group_key is required; the selector may preview an unsaved selection. Grouped IDs match the same group across regional and inactive historical members; ungrouped IDs match only that platform. Names are not used for matching. Returns the most recently paid qualifying claim for this customer AND platform in the inclusive rolling 720-hour window, excluding future dates and the current intake claim_id. Only succeeded initial claim payments qualify, including manual and zero-amount checkouts. Effective date is coalesce(payments.paid_at, checkout_drafts.paid_at, payments.created_at); later payments do not renew an old claim window. Cancelled/refunded claims remain historical matches, with canceled_at and non-voided initial-payment refund/chargeback totals in the returned currency minor units. No match is 200 with has_recent_paid_claim=false and claim=null. This is an informational alert, not a checkout block or claim-access grant: the resume token authorizes an intake, not verified email ownership. No signing links/documents/customer details are returned. Frontend must discard stale responses after input changes. Paid flows may query with their own claim excluded; cancelled flows are rejected. Cache-Control: no-store. Limit 30 requests per IP per 15 minutes. Apply migration 0082_intake_recent_paid_claim.sql after 0080/0081 before deploying; RPC is service-role only. No env changes.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "x-intake-resume-token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 24
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "customer_email"
+                ],
+                "properties": {
+                  "customer_email": {
+                    "type": "string",
+                    "format": "email",
+                    "maxLength": 254
+                  },
+                  "platform_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "group_key": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9_-]{0,79}$"
+                  }
+                },
+                "oneOf": [
+                  {
+                    "required": [
+                      "platform_id"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "group_key"
+                    ]
+                  }
+                ]
+              },
+              "example": {
+                "customer_email": "customer@example.com",
+                "group_key": "uber"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Latest matching paid claim, or no match. Cache-Control: no-store.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "has_recent_paid_claim",
+                    "window_days",
+                    "claim"
+                  ],
+                  "properties": {
+                    "has_recent_paid_claim": {
+                      "type": "boolean"
+                    },
+                    "window_days": {
+                      "type": "integer",
+                      "enum": [
+                        30
+                      ]
+                    },
+                    "claim": {
+                      "type": "object",
+                      "required": [
+                        "id",
+                        "reference_code",
+                        "paid_at",
+                        "status",
+                        "canceled_at",
+                        "currency",
+                        "refund_cents",
+                        "chargeback_cents"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "reference_code": {
+                          "type": "string",
+                          "example": "AH-000432"
+                        },
+                        "paid_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "status": {
+                          "type": "string"
+                        },
+                        "canceled_at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "nullable": true
+                        },
+                        "currency": {
+                          "type": "string",
+                          "example": "usd"
+                        },
+                        "refund_cents": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "chargeback_cents": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR: malformed email/UUID, missing token/header or not exactly one selector."
+          },
+          "401": {
+            "description": "Existing intake token invalid or expired."
+          },
+          "404": {
+            "description": "Intake not found."
+          },
+          "409": {
+            "description": "INTAKE_FLOW_CANCELLED."
+          },
+          "422": {
+            "description": "INTAKE_FLOW_CUSTOMER_EMAIL_MISMATCH, RECENT_CLAIM_SERVICE_NOT_SUPPORTED, AH_PLATFORM_NOT_FOUND or AH_PLATFORM_GROUP_NOT_FOUND."
+          },
+          "429": {
+            "description": "RATE_LIMIT_EXCEEDED."
+          },
+          "500": {
+            "description": "DB_RECENT_PAID_CLAIM_FETCH_FAILED or existing intake/token database failure. Do not interpret as no match."
+          }
+        }
+      }
+    },
     "/api/intake/flows/{id}/review": {
       "get": {
         "description": "Returns consolidated customer/defendant/claim data and pricing preview for the review step. Optional coupon_code query previews the discount only; it does not save the coupon to the intake flow, so the selected coupon_code must still be sent in POST /api/intake/flows/{id}/payment. When claim_data.filing_county_id is present, the API enriches claim_data with filing_county_name, filing_county_state, filing_county_country, and filing_county_jurisdiction_type for frontend display.",
