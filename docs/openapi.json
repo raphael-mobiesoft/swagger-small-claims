@@ -8966,7 +8966,7 @@
         "tags": [
           "Internal/Claims"
         ],
-        "description": "Internal-only helper for admin, cx_agent, and paralegal. Checks one customer or manually entered Small Claims defendant address using live PostGrid contacts, including US-US claims that will later use DocuPost. Run this early, before letter edits and the first signature, to reduce address rejections when staff or the customer requests mailing and avoid reopening a signed letter for revision and another signature. A verified or corrected result is approved immediately. A failed result is checked once more only if PostGrid returned a complete, changed correction in the same country; the second request uses that provider-returned address. At most two contact requests are made. HTTP 200 also covers addresses that could not be confirmed, including nonexistent or deliberately incorrect addresses: distinguish NO_USABLE_CORRECTION from CORRECTION_NOT_CONFIRMED. Every HTTP 200 includes verification_details for each completed attempt, retaining the original PostGrid address_errors or a recognized postal-error type/message. An unconfirmed message includes the latest available provider reason, with a prompt to supply the actual address_line2 for a missing suite identifier. Details may also include correction warnings or an earlier failed attempt on an approved result; approved remains the deciding flag. Show feedback as plain text, not HTML, and never invent missing units or corrections. Technical failures remain generic HTTP 502/503; no IDs, full contacts, headers, credentials, or technical-error payloads are exposed. Creates or reuses live PostGrid contacts; does not send a letter or update a claim, letter, profile, or platform. A test-mode response is rejected because it cannot verify real addresses. Review an approved normalized_address and pass it unchanged as customer.address or defendant.address to PATCH /api/internal/claims/{id}/details. Recheck after any manual change. Existing correction permissions and letter lifecycle rules still apply. Approval is PostGrid address validation, not a guarantee of later DocuPost/carrier acceptance or document/mailing-class validation. ZIP+4 is preserved.",
+        "description": "Internal-only helper for admin, cx_agent, and paralegal. Checks one customer or manually entered Small Claims defendant address using live PostGrid contacts, including US-US claims that will later use DocuPost. Run this early, before letter edits and the first signature, to reduce address rejections when staff or the customer requests mailing and avoid reopening a signed letter for revision and another signature. The final address offered for saving must itself have been submitted to live PostGrid and received verified or corrected status. A changed normalization is checked before being offered; repeated or cyclic corrections are not approved. At most three contact requests are made. Failed results can retry a complete changed provider correction in the same country. If the first rejected address has address_line2 consisting only of its city name (ignoring case and whitespace), the helper can verify a candidate with that redundant line removed. If a response adds a repeated city to an empty second line, the helper retains the verified version without that redundant line. Neither rule removes actual apartments, units, or distinct localities, and removing the repeated city alone does not grant approval. HTTP 200 also covers addresses that could not be confirmed, including nonexistent or deliberately incorrect addresses: distinguish NO_USABLE_CORRECTION from CORRECTION_NOT_CONFIRMED. Every HTTP 200 includes verification_details for each completed attempt, retaining the original PostGrid address_errors or a recognized postal-error type/message. An unconfirmed message includes the latest available provider reason, with a prompt to supply the actual address_line2 for a missing suite identifier. Details may also include correction warnings or an earlier failed attempt on an approved result; approved remains the deciding flag. Show feedback as plain text, not HTML, and never invent missing units or corrections. Technical failures remain generic HTTP 502/503; no IDs, full contacts, headers, credentials, or technical-error payloads are exposed. Creates or reuses live PostGrid contacts; does not send a letter or update a claim, letter, profile, or platform. A test-mode response is rejected because it cannot verify real addresses. Review an approved normalized_address and pass it unchanged as customer.address or defendant.address to PATCH /api/internal/claims/{id}/details. Recheck after any manual change. Existing correction permissions and letter lifecycle rules still apply. Approval is PostGrid address validation, not a guarantee of later DocuPost/carrier acceptance or document/mailing-class validation. ZIP+4 is preserved.",
         "security": [
           {
             "bearerAuth": []
@@ -9152,6 +9152,43 @@
                           "attempt": 2,
                           "address_status": "failed",
                           "address_errors": "line1: Missing Value: Suite identifier",
+                          "error_type": null,
+                          "error_message": null
+                        }
+                      ]
+                    }
+                  },
+                  "approved_after_repeated_city_removed": {
+                    "summary": "A rejected redundant city in the second line is removed and the final address passes live verification",
+                    "value": {
+                      "approved": true,
+                      "status": "verified",
+                      "normalized_address": {
+                        "address_line1": "4 Culworth Close",
+                        "address_line2": null,
+                        "city": "Leamington Spa",
+                        "state": "Warwickshire",
+                        "zip": "CV31 3DH",
+                        "country": "GB"
+                      },
+                      "changed_fields": [
+                        "address_line2"
+                      ],
+                      "attempts": 2,
+                      "reason_code": null,
+                      "message": "Mailing address confirmed by PostGrid.",
+                      "verification_details": [
+                        {
+                          "attempt": 1,
+                          "address_status": "failed",
+                          "address_errors": "generic: Not enough information.",
+                          "error_type": null,
+                          "error_message": null
+                        },
+                        {
+                          "attempt": 2,
+                          "address_status": "verified",
+                          "address_errors": null,
                           "error_type": null,
                           "error_message": null
                         }
@@ -14751,7 +14788,7 @@
         "properties": {
           "approved": {
             "type": "boolean",
-            "description": "True only when a usable same-country address received live PostGrid verified or corrected status."
+            "description": "True only when the final usable same-country address offered for saving was itself submitted to live PostGrid and received verified or corrected status; a successful intermediate contact does not approve an unverified normalization."
           },
           "status": {
             "type": "string",
@@ -14765,7 +14802,7 @@
             "type": "object",
             "nullable": true,
             "additionalProperties": false,
-            "description": "Complete postal address to review and pass to the existing claim-details PATCH after approval. Null when not confirmed; no name or provider contact ID is included.",
+            "description": "Complete postal address whose final form was submitted and approved by live PostGrid. Review and pass unchanged to the existing claim-details PATCH. A redundant city added to an empty second line is not reintroduced. Null when not confirmed; no name or provider contact ID is included.",
             "required": [
               "address_line1",
               "city",
@@ -14821,7 +14858,7 @@
           "attempts": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 2
+            "maximum": 3
           },
           "reason_code": {
             "type": "string",
@@ -14830,7 +14867,8 @@
               "NO_USABLE_CORRECTION",
               "CORRECTION_NOT_CONFIRMED",
               null
-            ]
+            ],
+            "description": "NO_USABLE_CORRECTION means unconfirmed after the first call; CORRECTION_NOT_CONFIRMED means unconfirmed after additional calls, including inconsistent or cyclic normalization."
           },
           "message": {
             "type": "string",
@@ -14839,7 +14877,7 @@
           "verification_details": {
             "type": "array",
             "minItems": 1,
-            "maxItems": 2,
+            "maxItems": 3,
             "description": "One whitelisted record per completed attempt, in order. Original PostGrid address_errors strings are preserved; recognized provider postal-address HTTP 400/422 errors use null address_status and error_type/error_message. Approved results may still include correction warnings or earlier failed attempts: use approved to determine the overall result. All nullable fields are always present. Render provider text as plain text, not HTML. No provider IDs or full/technical-error payloads are included.",
             "items": {
               "type": "object",
@@ -14855,7 +14893,7 @@
                 "attempt": {
                   "type": "integer",
                   "minimum": 1,
-                  "maximum": 2
+                  "maximum": 3
                 },
                 "address_status": {
                   "type": "string",
